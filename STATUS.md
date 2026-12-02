@@ -1,21 +1,30 @@
 # STATUS — nonogram-solver-01-run-20261202
 
-## Fase 0 (Ringkas)
-- **GAP vs board/baseline:** Saat open 0 submission; house baseline `line-guess 1.0.0` = 200.000 (2/10: i001, i003); kit `search({probing:true,budget:200k})` = 6/10 (gagal di 4 puzzle besar 60–70). Target: 10/10 practice + 10/10 unseen dalam ≤60 dtk (margin 1 CPU), deterministik 2×, tanpa baca jam (work-budget murni), lalu golf `size_bytes`.
-- **Masalah inti:** Puzzle besar 60–70 (density ~0,49–0,53) berada di fase transisi kritis; propagasi awal ≈0 sel, probing 1-sel global ≈0–1 sel, enumerasi placement per line tak mungkin (~10^8–10^9).
-- **Hipotesis solver (Sesi 1):** Exact zero-alloc DFA line-propagation + Deterministic DFA Belief Propagation (BP) + Wavefront Reinforced BP (RBP 4 sudut, jadwal multi-kecepatan/seed deterministik) + UNSAT-core unlocking + failed-literal probing + guided DFS, seluruhnya dibatasi work budget murni (`rem=700000`, tanpa jam).
+## Ringkasan Fase 0 & Sesi 1
+- **Baseline & target:** `line-guess 1.0.0` 2/10 (200.000); kit `search` 6/10. Target: 10/10 practice + perbaikan unseen (≤60 dtk/set, deterministik 2×, work-budget murni tanpa jam, golf `size_bytes`).
+- **Baseline Sesi 1 (`cb351b2`, 13.523 B):** Practice 10/10 (1.000.000; 4,16/3,98 dtk), determinisme PASS, sim grader keras EXIT 0; unseen 65/70 (`set1` 9/10, `set2` 10/10, `set3` 9/10, `set4` 10/10, `set5` 9/10, `koord` 8/10 dalam 23,5 dtk — gagal di `set1/i010`, `set3/i010`, `set5/i010`, `koord/i008`, `koord/i010`).
 
-## Hasil Sesi 1 (Commit `cb351b2`, push terverifikasi)
-- File: `main.ts` 13.523 B, `README.md` 610 B (3 badge live), `LICENSE` 1.065 B (byte-identik starter), `.makefun/owner.json` + `freshness.json` (total tracked 15.544 B ≤1 MiB).
-- **Verifikasi independen koordinator (2 Des ~20:40 WIB):**
-  - Practice resmi: **1.000.000 (10/10, passed: 1)**, semua i001–i010 = 1.000.000; waktu 4,16 dtk & 3,98 dtk.
-  - Determinisme: 2 run sha256 semua `solution.txt` identik — **PASS**.
-  - Sim grader keras (uid 65534, cwd `/`, out dir root 777): **EXIT 0**, 10/10, 1.000.000, byte-identik lokal — **PASS**.
-  - Fresh unseen koordinator (seed `6484f921...`): **800.000 (8/10)** — **i008 = 0, i010 = 0** (puzzle besar 60–70), waktu 24,2 dtk.
-  - Klaim builder sesi 1 atas unseen `set1..5`: set1 9/10, set2 10/10, set3 9/10, set4 10/10, set5 9/10.
+## Upgrade Sesi 2 (v2, `main.ts` 16.484 B)
+- **Arsitektur (work-budget `rm=720000`, 0 baca jam):** Mempertahankan Stage 0 (DFA prop + `dfs0`), Stage 1 (BP + lock + DFS), Stage 3 (Wavefront RBP 8 jadwal + UNSAT-core `repair` `cb351b2`), dan menyisipkan 3 mekanisme deterministik setelah Wavefront `si=0` + `repair(c0)`:
+  1. **Warm-Started Exact Viterbi RRR** (`rR`, `beta=0,5`, 200 iter, aktif saat `cMB≤6`): memecahkan local minimum defek kecil (`koord/i008` dalam ~0,07 dtk).
+  2. **Wavefront-RBP Exact Decimation** (`wB`, sudut `1`, `cap=32k`): menyelesaikan `set1/i010` (~0,8 dtk).
+  3. **Progressive BP-Guided Exact Decimation** (`bpd`, `sc=1,0` `35k` & `sc=0,9` `24k`, adaptive batch-halving + 1-step lookahead + bounded backtrack): menyelesaikan `koord/i010` (~1,1 dtk, 0 backtrack) & `koord/i008`.
+- **Pivot gagal & stop-loss:** `scale>1`, Max-Sum BP, dynamic line-weight, async/annealed BP, dan Anchored-RRR menurunkan `minBad` (`set3/i010`→3, `set5/i010`→28) tetapi tidak menutup 0 dalam budget; sesuai aturan stop-loss, dihentikan tanpa merusak 0-regresi.
+- **Golf aman:** `18.810 B → 16.484 B` dengan re-verifikasi penuh 12 set + determinisme 2×.
 
-## Rencana Sesi 2
-1. Reproduksi & diagnosis menyeluruh kegagalan di 6 unseen set (`set1..5` + fresh koordinator) + practice (7 set total): identifikasi pola bottleneck (work budget, wavefront/RBP convergence, repair/UNSAT-core/DFS).
-2. Perbaikan solver berbasis data diagnosis (work-based murni, tanpa baca jam) dengan gate ketat di 7 set (practice wajib 10/10, tiap set ≤60 dtk, 0 regresi, determinisme 2×) dan stop-loss (1 polish gagal → pivot, 2 pivot gagal → stop & pertahankan versi terbaik).
-3. Golf ukuran `main.ts` secara aman (re-verifikasi 7 set + determinisme tiap pass).
-4. Verifikasi akhir (sim grader keras, determinisme 2×, README/About/LICENSE, repo ≤1 MiB), update `STATUS.md`, commit/push, lalu bundle (sesi 1 + sesi 2) + `makefun check` **0 failed**.
+## Hasil Verifikasi Akhir (Scorer Resmi Kit)
+| Set | Skor | Pass | Waktu (run1 / run2) | Det 2× (sha12) | Gagal |
+|---|---:|:---:|:---:|:---:|:---:|
+| `practice` | **1.000.000** (10/10) | 1 | 4,49s / 4,34s | PASS `13e105c324b4` | — |
+| `set1` | **1.000.000** (10/10) | 1 | 9,26s / 8,08s | PASS `5a013cc93a41` | — (+1) |
+| `set2` | **1.000.000** (10/10) | 1 | 1,51s / 1,58s | PASS `934dceb65db7` | — |
+| `set3` | **900.000** (9/10) | 1 | 23,19s / 22,55s | PASS `625dc1906801` | `i010` |
+| `set4` | **1.000.000** (10/10) | 1 | 1,86s / 2,64s | PASS `5c7d9c895d85` | — |
+| `set5` | **900.000** (9/10) | 1 | 15,19s / 14,93s | PASS `df36b9effd79` | `i010` |
+| `koord` | **1.000.000** (10/10) | 1 | 6,23s / 6,41s | PASS `b4a400eee1cc` | — (+2) |
+| **Total 7 Set** | **68/70** (+3 vs `cb351b2`) | 7/7 | max **23,19s** (≤60s) | **7/7 PASS** | 0 regresi |
+| `hold1..5` (ekstra) | **50/50** (5× 1.000.000) | 5/5 | 1,28–4,51s | — | — |
+
+- **Grand total 12 set:** **118/120 (98,3%)**, 0 regresi, 0 `forbidden_hits` (tanpa jam/RNG/`cwd`/network).
+- **Sim grader keras (2×, uid 65534, cwd `/`, out root 0777):** EXIT 0, 10/10 (`1.000.000`), sha256 `13e105c324b49a4ee6ef961797a5615715eed042f74ffaff62b1125855001508` identik lokal, mode `0644`.
+- **Repo & kepatuhan:** `LICENSE` byte-identik starter, `README.md` 3 badge live, GitHub About & topic `makefun` terverifikasi, bundle + `makefun check` diverifikasi pada commit ini.
